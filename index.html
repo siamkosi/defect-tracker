@@ -4,11 +4,126 @@ const $=id=>document.getElementById(id);
 let records=[],picture='',busy=false,version=0,storageOK=false,working=false,pending=null;
 const statuses=['Open','Fixed','Closed'],photoCache=new Map();
 function msg(t){$('notice').textContent=t}
-function rpc(payload){return new Promise((resolve,reject)=>{
- if(!window.google?.script?.run){reject(Error('กรุณาติดตั้งตาม README และเปิด URL /exec ของ Google Apps Script แทนการเปิดไฟล์ในเครื่อง'));return;}
- const timer=setTimeout(()=>reject(Error('รอนานเกิน 60 วินาที รายการอาจบันทึกแล้ว กดบันทึกซ้ำด้วยข้อมูลเดิมได้โดยไม่สร้างซ้ำ หรือโหลดข้อมูลใหม่')),60000);
- google.script.run.withSuccessHandler(v=>{clearTimeout(timer);resolve(v)}).withFailureHandler(e=>{clearTimeout(timer);reject(Error(e?.message||String(e)))}).api(payload);
-});}
+
+ 
+
+
+let teamPassword = '', loginPromise = null;
+
+function askPassword() {
+  if (teamPassword) return Promise.resolve(teamPassword);
+  if (loginPromise) return loginPromise;
+
+  loginPromise = new Promise((resolve, reject) => {
+    const dialog = node('dialog');
+    dialog.style.cssText =
+      'width:90vw;max-width:420px;border:0;border-radius:12px;padding:22px';
+
+    const form = node('form');
+    const title = node('h2', 'เข้าสู่ระบบ Defect Tracker');
+    const label = node('label', 'รหัสผ่านทีม');
+    const input = node('input');
+
+    input.id = 'team-password';
+    input.type = 'password';
+    input.autocomplete = 'current-password';
+    input.required = true;
+    input.maxLength = 128;
+    label.htmlFor = input.id;
+
+    const enter = node('button', 'เข้าสู่ระบบ', 'primary');
+    enter.type = 'submit';
+
+    const cancel = node('button', 'ยกเลิก');
+    cancel.type = 'button';
+    cancel.style.marginTop = '10px';
+
+    function finish(error) {
+      const value = input.value;
+      input.value = '';
+      dialog.close();
+      dialog.remove();
+
+      if (error) reject(error);
+      else {
+        teamPassword = value;
+        resolve(value);
+      }
+    }
+
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (input.value) finish();
+    };
+
+    cancel.onclick = () =>
+      finish(Error('ยกเลิกการเข้าสู่ระบบ'));
+
+    dialog.oncancel = event => {
+      event.preventDefault();
+      finish(Error('ยกเลิกการเข้าสู่ระบบ'));
+    };
+
+    form.append(title, label, input, enter, cancel);
+    dialog.append(form);
+    document.body.append(dialog);
+    dialog.showModal();
+    input.focus();
+  }).finally(() => {
+    loginPromise = null;
+  });
+
+  return loginPromise;
+}
+
+async function rpc(payload) {
+  const password = await askPassword();
+  let response;
+
+  try {
+    response = await fetch('/api/defects', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + password
+      },
+      body: JSON.stringify(payload),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(60000)
+    });
+  } catch (error) {
+    if (error.name === 'TimeoutError' ||
+        error.name === 'AbortError') {
+      throw Error(
+        'รอนานเกินไป รายการอาจบันทึกแล้ว ให้โหลดข้อมูลใหม่ก่อนส่งซ้ำ'
+      );
+    }
+
+    throw Error(
+      'ติดต่อเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจอินเทอร์เน็ตแล้วลองใหม่'
+    );
+  }
+
+  if (response.status === 401) teamPassword = '';
+
+  let result;
+
+  try {
+    result = await response.json();
+  } catch {
+    throw Error(
+      'เซิร์ฟเวอร์ตอบกลับไม่ถูกต้อง กรุณาตรวจไฟล์ api และการ Deploy'
+    );
+  }
+
+  if (!response.ok || result?.ok !== true) {
+    throw Error(result?.error || 'เรียกข้อมูลไม่สำเร็จ');
+  }
+
+  return result.data;
+}
+
+ 
 function lockUI(on){working=on;for(const el of $('form').querySelectorAll('input,select,textarea,button'))el.disabled=on;$('save').disabled=on||busy||!storageOK;$('refresh').disabled=on;render();}
 async function reload(){if(working)return;lockUI(true);msg('กำลังอ่านข้อมูลจาก Google Sheets…');try{const v=await rpc({action:'read'});records=v.records;storageOK=true;msg('เชื่อมต่อสำเร็จ • '+records.length+' รายการ • '+new Date().toLocaleTimeString('th-TH'));}catch(e){msg('อ่านข้อมูลไม่สำเร็จ: '+e.message)}finally{lockUI(false)}}
 $('refresh').onclick=reload;
