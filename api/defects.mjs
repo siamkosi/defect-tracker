@@ -1,3 +1,5 @@
+import { notifyLine } from '../lib/line.mjs';
+import { randomUUID } from 'node:crypto';
 import { createHash, timingSafeEqual } from 'node:crypto';
 
 function reply(status, value) {
@@ -54,7 +56,7 @@ export default {
       payload = JSON.parse(text);
 
       if (!payload ||
-          !['read', 'create', 'status', 'photo'].includes(payload.action)) {
+          !['read', 'create', 'status', 'photo', 'lineTest'].includes(payload.action)) {
         throw Error();
       }
     } catch {
@@ -62,6 +64,11 @@ export default {
         ok: false,
         error: 'คำขอไม่ถูกต้องหรือมีขนาดใหญ่เกินไป'
       });
+    }
+
+    if (payload.action === 'lineTest') {
+      const notification = await notifyLine(null, 'test', {retryKey:randomUUID()});
+      return reply(200, {ok:true,data:{},notification});
     }
 
     try {
@@ -98,7 +105,12 @@ export default {
         throw Error('response');
       }
 
-      return reply(200, { ok: true, data: result.data });
+      let notification;
+      if (['create', 'status'].includes(payload.action) && result.data?.record) {
+        try { notification = await notifyLine(result.data.record, payload.action); }
+        catch { notification = {status:'failed',message:'ส่ง LINE ไม่สำเร็จ แต่บันทึกข้อมูลแล้ว'}; }
+      }
+      return reply(200, { ok: true, data: result.data, notification });
     } catch (error) {
       const timeout =
         error.name === 'TimeoutError' ||
