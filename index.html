@@ -123,6 +123,8 @@ async function rpc(payload) {
   return result.data;
 }
 
+
+ 
  
 function lockUI(on){working=on;for(const el of $('form').querySelectorAll('input,select,textarea,button'))el.disabled=on;$('save').disabled=on||busy||!storageOK;$('refresh').disabled=on;render();}
 async function reload(){if(working)return;lockUI(true);msg('กำลังอ่านข้อมูลจาก Google Sheets…');try{const v=await rpc({action:'read'});records=v.records;storageOK=true;msg('เชื่อมต่อสำเร็จ • '+records.length+' รายการ • '+new Date().toLocaleTimeString('th-TH'));}catch(e){msg('อ่านข้อมูลไม่สำเร็จ: '+e.message)}finally{lockUI(false)}}
